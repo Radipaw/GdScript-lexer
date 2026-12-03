@@ -219,13 +219,13 @@ func expression() -> bool:
 
 	return true
 
-
-# FACTOR -> NUMBER | STRING | ID | (EXPR)
+# FACTOR -> NUMBER | STRING | ID | BOOLEAN | (EXPR)
 func factor() -> bool:
 	return try_alternatives([
 		"number",
 		"string",
 		"identifier",
+		"boolean",
 		"parenthesized"
 	])
 
@@ -250,3 +250,11 @@ func parenthesized() -> bool:
 		return false
 
 	return match_token("RPAREN")
+func boolean() -> bool:
+	if current_type() == "KEYWORD":
+		if current_value() in ["true", "false"]:
+			trace.append("Consumindo booleano: " + current_value())
+			position += 1
+			return true
+
+	return false

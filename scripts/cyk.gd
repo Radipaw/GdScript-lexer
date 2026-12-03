@@ -44,6 +44,7 @@ class_name CYKParser
 
 
 const GRAMMAR = {
+	# Programa
 	"P": [
 		["P", "P"],
 		["V", "D1"],
@@ -51,6 +52,7 @@ const GRAMMAR = {
 		["I", "A1"]
 	],
 
+	# Declarações
 	"D1": [
 		["I", "D2"]
 	],
@@ -61,7 +63,7 @@ const GRAMMAR = {
 	],
 
 	"D3": [
-		["TYPE", "D4"]
+		["TYP", "D4"]
 	],
 
 	"D4": [
@@ -72,6 +74,7 @@ const GRAMMAR = {
 		["E", "NL"]
 	],
 
+	# Atribuições
 	"A1": [
 		["ASS", "A2"]
 	],
@@ -80,12 +83,15 @@ const GRAMMAR = {
 		["E", "NL"]
 	],
 
+	# Expressões
 	"E": [
 		["E", "O"],
 		["L", "X"],
 		["NUMBER"],
 		["IDENTIFIER"],
-		["STRING"]
+		["STRING"],
+		["TRUE"],
+		["FALSE"]
 	],
 
 	"X": [
@@ -93,20 +99,27 @@ const GRAMMAR = {
 	],
 
 	"O": [
-		["PLUS", "E"],
-		["MINUS", "E"],
-		["MULTIPLY", "E"],
-		["DIVIDE", "E"]
+		["T_PLUS", "E"],
+		["T_MINUS", "E"],
+		["T_MULT", "E"],
+		["T_DIV", "E"]
 	],
 
+	# Não terminais intermediários
 	"V": [["VAR"]],
 	"C": [["CONST"]],
 	"I": [["IDENTIFIER"]],
 	"COL": [["COLON"]],
+	"TYP": [["TYPE"]],
 	"ASS": [["ASSIGN"]],
 	"NL": [["NEWLINE"]],
 	"L": [["LPAREN"]],
-	"R": [["RPAREN"]]
+	"R": [["RPAREN"]],
+
+	"T_PLUS": [["PLUS"]],
+	"T_MINUS": [["MINUS"]],
+	"T_MULT": [["MULTIPLY"]],
+	"T_DIV": [["DIVIDE"]]
 }
 
 
@@ -211,6 +224,12 @@ func parse(input_tokens: Array) -> Dictionary:
 
 	# ETAPA 3: verificação do símbolo inicial.
 	var accepted = "P" in table[0][n - 1]
+	var csv_path = export_table_csv(input)
+
+	if csv_path != "":
+		trace.append("Tabela CYK exportada para: " + csv_path)
+	else:
+		trace.append("Erro ao exportar a tabela CYK.")
 
 	if accepted:
 		trace.append("Símbolo inicial P encontrado.")
@@ -223,27 +242,34 @@ func parse(input_tokens: Array) -> Dictionary:
 		"success": accepted,
 		"table": table.duplicate(true),
 		"trace": trace.duplicate(),
-		"errors": []
+		"errors": [],
+		"csv_path": csv_path
 	}
 
 
 # Converte os tokens do lexer em terminais da gramática.
 func token_symbol(token: Dictionary) -> String:
 	var type = token["type"]
-	var value = token.get("value", "")
+	var value = str(token.get("value", ""))
 
 	if type == "KEYWORD":
-		if value == "var":
-			return "VAR"
+		match value:
+			"var":
+				return "VAR"
 
-		if value == "const":
-			return "CONST"
+			"const":
+				return "CONST"
+
+			"true":
+				return "TRUE"
+
+			"false":
+				return "FALSE"
 
 	if type == "TYPE":
 		return "TYPE"
 
 	return type
-
 
 # Mesma normalização utilizada pelos outros analisadores.
 func normalize_tokens(input: Array) -> Array:
@@ -275,3 +301,55 @@ func normalize_tokens(input: Array) -> Array:
 	})
 
 	return result
+func export_table_csv(input: Array) -> String:
+	var directory = "res://output"
+	var file_path = directory + "/cyk_table.csv"
+
+	# Cria a pasta output caso não exista.
+	var dir = DirAccess.open("res://")
+
+	if not dir.dir_exists("output"):
+		var error = dir.make_dir("output")
+
+		if error != OK:
+			push_error("Não foi possível criar a pasta output.")
+			return ""
+
+	var file = FileAccess.open(file_path, FileAccess.WRITE)
+
+	if file == null:
+		push_error("Não foi possível criar o arquivo CSV: " + file_path)
+		return ""
+
+	# Cabeçalho.
+	var header := PackedStringArray()
+	header.append("Inicio/Fim")
+
+	for i in range(input.size()):
+		header.append(str(i) + ": " + str(input[i]))
+
+	file.store_csv_line(header)
+
+	# Conteúdo da tabela CYK.
+	for start in range(input.size()):
+		var row := PackedStringArray()
+
+		row.append(str(start) + ": " + str(input[start]))
+
+		for end in range(input.size()):
+			if end < start:
+				row.append("")
+				continue
+
+			var symbols := PackedStringArray()
+
+			for symbol in table[start][end]:
+				symbols.append(str(symbol))
+
+			row.append(" | ".join(symbols))
+
+		file.store_csv_line(row)
+	print("Criado")
+	file.close()
+
+	return file_path

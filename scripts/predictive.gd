@@ -206,14 +206,20 @@ func expression() -> bool:
 
 	return true
 
-
-# FACTOR -> NUMBER | STRING | ID | (EXPR)
+# FACTOR -> NUMBER | STRING | ID | BOOLEAN | (EXPR)
 func factor() -> bool:
 	trace.append("FACTOR")
 
 	if current_type() in ["NUMBER", "STRING", "IDENTIFIER"]:
 		position += 1
 		return true
+
+	# Reconhecimento de booleanos.
+	if current_type() == "KEYWORD":
+		if current_value() in ["true", "false"]:
+			trace.append("Valor booleano: " + current_value())
+			position += 1
+			return true
 
 	if current_type() == "LPAREN":
 		position += 1

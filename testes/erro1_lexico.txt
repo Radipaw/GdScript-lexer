@@ -1,0 +1,2 @@
+int idade = 20;
+int @valor = 10;

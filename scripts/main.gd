@@ -98,6 +98,29 @@ func run_analysis(source: String):
 
 	output.append_text("\n[b]TABELA CYK[/b]\n")
 	output.append_text(str(cyk_result.get("table", [])) + "\n")
+	# Verifica se os três analisadores concordaram
+
+	var predictive_ok = predictive_result.get("success", false)
+	var backtracking_ok = backtracking_result.get("success", false)
+	var cyk_ok = cyk_result.get("success", false)
+
+	output.append_text("\n[b]DIAGNÓSTICO FINAL[/b]\n")
+
+	if not predictive_ok and not backtracking_ok and not cyk_ok:
+		output.append_text(
+			"[color=red]ERRO SINTÁTICO: " +
+	        "A entrada não pertence à gramática definida.[/color]\n"
+		)
+
+	elif predictive_ok and backtracking_ok and cyk_ok:
+		output.append_text(
+	        "[color=green]ENTRADA SINTATICAMENTE VÁLIDA![/color]\n"
+		)
+
+	else:
+		output.append_text(
+	        "[color=orange]ATENÇÃO: Os analisadores apresentaram resultados diferentes![/color]\n"
+	)
 
 func show_result(result: Dictionary):
 	var status = "ACEITA" if result.get("success", false) else "REJEITADA"

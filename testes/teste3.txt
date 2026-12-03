@@ -1,2 +1,0 @@
-vida = 10;
-print(vida)

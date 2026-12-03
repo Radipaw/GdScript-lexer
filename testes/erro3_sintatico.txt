@@ -1,0 +1,2 @@
+if idade > 18
+	print("Maior")
