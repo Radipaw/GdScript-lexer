@@ -1,0 +1,6 @@
+var velocidade: float = 10.5
+var nome: String = "Jogador"
+var ativo: bool = true
+
+var resultado: int = 10 + 20
+resultado = 50
