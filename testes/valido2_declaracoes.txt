@@ -1,0 +1,8 @@
+# Declarações, constantes, tipos e expressões
+const GRAVIDADE: float = 9.8
+var velocidade: float = 10.5
+var nome: String = "Jogador"
+var ativo: bool = true
+var dano = (10 + 5) * 2 - -3
+velocidade = velocidade + GRAVIDADE / 2
+print(nome, dano)

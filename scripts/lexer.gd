@@ -1,6 +1,23 @@
-
 extends RefCounted
 class_name Lexer
+
+# Analisador léxico do recorte de GDScript.
+#
+# Produz a cadeia de tokens que é entregue, sem alterações, aos três
+# analisadores sintáticos (preditivo, backtracking e CYK).
+#
+# Cada token é um dicionário:
+#   { "type": TIPO, "value": lexema, "line": linha, "column": coluna }
+#
+# O campo "type" é o próprio terminal da gramática. Palavras reservadas
+# viram terminais próprios em maiúsculas (var -> VAR, if -> IF, ...).
+#
+# Como o GDScript delimita blocos por indentação, o lexer gera também:
+#   NEWLINE  fim de uma linha lógica que contém código
+#   INDENT   aumento de indentação no início de uma linha
+#   DEDENT   retorno a um nível de indentação anterior
+#   EOF      fim da entrada
+# Linhas em branco e linhas só com comentário não geram tokens.
 
 const KEYWORDS = [
 	"var", "const", "func", "static",
@@ -22,6 +39,7 @@ const TYPES = [
 	"void", "Variant"
 ]
 
+# A ordem importa: operadores de dois caracteres vêm antes dos de um.
 const OPERATORS = [
 	["ARROW", "->"],
 	["EQUAL", "=="],
@@ -64,180 +82,175 @@ const OPERATORS = [
 	["QUESTION", "?"]
 ]
 
+const TAB_WIDTH = 4
+
+var number_regex := RegEx.new()
+var identifier_regex := RegEx.new()
+
+
+func _init() -> void:
+	number_regex.compile("^\\d+(\\.\\d+)?([eE][+-]?\\d+)?")
+	identifier_regex.compile("^[a-zA-Z_][a-zA-Z0-9_]*")
+
+
 func tokenize(source: String) -> Dictionary:
 	var tokens: Array = []
-	var remaining := source
-	var line := 1
-	var column := 1
+	var indent_stack: Array = [0]
+	var lines := source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
-	while not remaining.is_empty():
+	for line_index in range(lines.size()):
+		var text: String = lines[line_index]
+		var line_number := line_index + 1
 
-		# Espaços
-		if remaining[0] == " " or remaining[0] == "\t":
-			remaining = remaining.substr(1)
-			column += 1
+		# 1) Mede a indentação do início da linha.
+		var width := 0
+		var i := 0
+		while i < text.length() and (text[i] == " " or text[i] == "\t"):
+			width += TAB_WIDTH if text[i] == "\t" else 1
+			i += 1
+
+		# 2) Linha em branco ou só com comentário: ignorada.
+		if i >= text.length() or text[i] == "#":
 			continue
 
-		# Quebra de linha
-		if remaining[0] == "\n":
-			tokens.append({
-				"type": "NEWLINE",
-				"value": "\\n",
-				"line": line,
-				"column": column
-			})
+		# 3) Compara com a pilha de indentação.
+		if width > indent_stack.back():
+			indent_stack.append(width)
+			tokens.append(make_token("INDENT", "", line_number, 1))
+		elif width < indent_stack.back():
+			while width < indent_stack.back():
+				indent_stack.pop_back()
+				tokens.append(make_token("DEDENT", "", line_number, 1))
+			if width != indent_stack.back():
+				return lexical_error(
+					"Indentação inconsistente", line_number, i + 1
+				)
 
-			remaining = remaining.substr(1)
-			line += 1
-			column = 1
+		# 4) Reconhece os tokens do restante da linha.
+		var result := scan_line(text, i, line_number, tokens)
+		if not result["success"]:
+			return result
+
+		tokens.append(make_token("NEWLINE", "\\n", line_number, text.length() + 1))
+
+	# 5) Fecha os blocos ainda abertos no fim do arquivo.
+	var last_line := lines.size()
+	while indent_stack.size() > 1:
+		indent_stack.pop_back()
+		tokens.append(make_token("DEDENT", "", last_line, 1))
+
+	tokens.append(make_token("EOF", "", last_line, 1))
+
+	return {
+		"success": true,
+		"tokens": tokens
+	}
+
+
+# Reconhece os tokens de uma linha a partir da posição start.
+func scan_line(text: String, start: int, line: int, tokens: Array) -> Dictionary:
+	var pos := start
+
+	while pos < text.length():
+		var character := text[pos]
+		var column := pos + 1
+
+		# Espaços dentro da linha
+		if character == " " or character == "\t":
+			pos += 1
 			continue
 
-		# Retorno de carro
-		if remaining[0] == "\r":
-			remaining = remaining.substr(1)
-			continue
+		# Comentário até o fim da linha
+		if character == "#":
+			break
 
-		# Comentários GDScript: #
-		if remaining.begins_with("#"):
-			var end := remaining.find("\n")
+		var remaining := text.substr(pos)
 
-			if end == -1:
-				break
-
-			column += end
-			remaining = remaining.substr(end)
-			continue
-
-		# Strings
-		if remaining.begins_with("\"") or remaining.begins_with("'"):
-			var quote := remaining[0]
+		# Strings com aspas simples ou duplas
+		if character == "\"" or character == "'":
 			var value := ""
 			var closed := false
 			var consumed := 1
 
 			while consumed < remaining.length():
-				var character := remaining[consumed]
+				var c := remaining[consumed]
 
-				if character == "\\":
-					if consumed + 1 < remaining.length():
-						value += character + remaining[consumed + 1]
-						consumed += 2
-						continue
+				if c == "\\" and consumed + 1 < remaining.length():
+					value += c + remaining[consumed + 1]
+					consumed += 2
+					continue
 
-				if character == quote:
+				if c == character:
 					closed = true
 					consumed += 1
 					break
 
-				if character == "\n":
-					break
-
-				value += character
+				value += c
 				consumed += 1
 
 			if not closed:
-				return lexical_error(
-					"String não terminada",
-					line,
-					column
-				)
+				return lexical_error("String não terminada", line, column)
 
-			tokens.append({
-				"type": "STRING",
-				"value": value,
-				"line": line,
-				"column": column
-			})
-
-			remaining = remaining.substr(consumed)
-			column += consumed
+			tokens.append(make_token("STRING", value, line, column))
+			pos += consumed
 			continue
 
-		# Números inteiros e decimais
-		var number_regex := RegEx.new()
-		number_regex.compile("^\\d+(\\.\\d+)?([eE][+-]?\\d+)?")
-
-		var number_match = number_regex.search(remaining)
-
+		# Números inteiros, decimais e notação científica
+		var number_match := number_regex.search(remaining)
 		if number_match:
 			var value := number_match.get_string()
 
-			tokens.append({
-				"type": "NUMBER",
-				"value": value,
-				"line": line,
-				"column": column
-			})
+			# Ex.: 123nome não é número nem identificador válido.
+			var after := pos + value.length()
+			if after < text.length() and identifier_regex.search(text.substr(after)):
+				return lexical_error(
+					"Identificador não pode começar com dígito: " +
+					value + identifier_regex.search(text.substr(after)).get_string(),
+					line, column
+				)
 
-			remaining = remaining.substr(value.length())
-			column += value.length()
+			tokens.append(make_token("NUMBER", value, line, column))
+			pos += value.length()
 			continue
 
-		# Identificadores e palavras reservadas
-		var identifier_regex := RegEx.new()
-		identifier_regex.compile("^[a-zA-Z_][a-zA-Z0-9_]*")
-
-		var identifier_match = identifier_regex.search(remaining)
-
+		# Identificadores, palavras reservadas e tipos
+		var identifier_match := identifier_regex.search(remaining)
 		if identifier_match:
 			var value := identifier_match.get_string()
 			var type := "IDENTIFIER"
 
 			if value in KEYWORDS:
-				type = "KEYWORD"
+				type = value.to_upper()
 			elif value in TYPES:
 				type = "TYPE"
 
-			tokens.append({
-				"type": type,
-				"value": value,
-				"line": line,
-				"column": column
-			})
-
-			remaining = remaining.substr(value.length())
-			column += value.length()
+			tokens.append(make_token(type, value, line, column))
+			pos += value.length()
 			continue
 
 		# Operadores e delimitadores
 		var found := false
-
 		for operator in OPERATORS:
-			var operator_type: String = operator[0]
-			var operator_value: String = operator[1]
-
-			if remaining.begins_with(operator_value):
-				tokens.append({
-					"type": operator_type,
-					"value": operator_value,
-					"line": line,
-					"column": column
-				})
-
-				remaining = remaining.substr(operator_value.length())
-				column += operator_value.length()
+			if remaining.begins_with(operator[1]):
+				tokens.append(make_token(operator[0], operator[1], line, column))
+				pos += operator[1].length()
 				found = true
 				break
 
 		if found:
 			continue
 
-		return lexical_error(
-			"Caractere inválido: " + remaining[0],
-			line,
-			column
-		)
+		return lexical_error("Caractere inválido: " + character, line, column)
 
-	tokens.append({
-		"type": "EOF",
-		"value": "",
+	return {"success": true}
+
+
+func make_token(type: String, value: String, line: int, column: int) -> Dictionary:
+	return {
+		"type": type,
+		"value": value,
 		"line": line,
 		"column": column
-	})
-
-	return {
-		"success": true,
-		"tokens": tokens
 	}
 
 
@@ -246,3 +259,11 @@ func lexical_error(message: String, line: int, column: int) -> Dictionary:
 		"success": false,
 		"error": message + " (linha " + str(line) + ", coluna " + str(column) + ")"
 	}
+
+
+# Representação curta de um token, usada nos registros (traces).
+static func describe(token: Dictionary) -> String:
+	var value: String = str(token.get("value", ""))
+	if value == "" or value == "\\n":
+		return str(token["type"])
+	return str(token["type"]) + "('" + value + "')"

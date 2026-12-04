@@ -1,0 +1,3 @@
+var idade: int = 20
+idade = idade + 1
+)

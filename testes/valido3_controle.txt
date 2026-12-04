@@ -1,0 +1,16 @@
+func calcular_dano(base: int, bonus):
+	var total = base + bonus * 2
+	if total > 100:
+		return 100
+	elif total < 0:
+		return 0
+	else:
+		return total
+
+func _ready():
+	var vida = 100
+	while vida > 0:
+		vida = vida - calcular_dano(10, 5)
+	for i in range(3):
+		print("Rodada", i)
+	pass
